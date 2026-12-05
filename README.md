@@ -28,6 +28,9 @@ O app fica no GitHub Pages e os dados ficam na planilha **Base de Metas - Smart 
 Abra o link do app, cole a URL do Apps Script e o PIN. Isso fica salvo no aparelho.
 O PIN e a URL **não** ficam no GitHub, então o repositório pode ser público.
 
+## Como lançar (dia a dia)
+Abra a aba **Lançar**, toque no nome do vendedor e digite os valores. Aperte **Enter** para ir ao próximo campo. O prêmio e a situação (Batida, Faltou R$ ...) aparecem na mesma linha e a caixinha **Pago** fica ao lado. O botão **Próximo** passa para o vendedor seguinte. Os valores da loja toda (semanais, OS da loja, bônus de fim de semana) são digitados uma vez só em **Loja (valores gerais)**. A aba **Resumo** mostra o total de todos, o termo assinado e o pago. A aba **Controles** guarda cada venda ou instalação com data e código.
+
 ## Criar uma campanha nova (todo mês)
 
 Tudo é feito na aba **Campanhas** da planilha. Cada linha é uma faixa de uma meta.
