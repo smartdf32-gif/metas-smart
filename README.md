@@ -80,3 +80,19 @@ Aba **Vendedores**: para tirar alguém do app, mude `ativo` para `nao`. Para inc
 
 ## Onde ficam os dados
 Aba **Lancamentos**: cada valor digitado no app vira uma linha (ciclo, código, vendedor, valor). Não apague essa aba, ela é o histórico usado nas métricas.
+
+## Vendas automáticas do Bling (botão "Atualizar vendas")
+
+O botão busca no Bling as vendas **Atendidas** de cada vendedor no ciclo e grava na meta `vendas_bling`.
+O faturamento individual (`mes`) passa a ser **Vendas Bling + OS** e a comissão "Vendas + OS" usa essa mesma soma. As OS continuam digitadas à mão (`os_ind`).
+
+**Uma vez só:**
+1. Aba **Vendedores**: coluna `bling_id` com o id de cada vendedor no Bling (já preenchida).
+2. No Bling: Central de Extensões > Área do Integrador > criar aplicativo. Em "Link de redirecionamento" colocar a URL do Apps Script (a que termina em `/exec`). Escopo: Pedidos de Venda (leitura). Anotar Client ID e Client Secret.
+3. No Apps Script: substituir o `Code.gs` pelo novo (conferir o PIN na linha 11), depois **Configurações do projeto > Propriedades do script** e criar `BLING_CLIENT_ID` e `BLING_CLIENT_SECRET`.
+4. **Implantar > Gerenciar implantações > editar > Nova versão > Implantar** (a URL continua a mesma).
+5. Abrir no navegador: `https://www.bling.com.br/Api/v3/oauth/authorize?response_type=code&client_id=SEU_CLIENT_ID&state=smart` e clicar em Autorizar. Aparece "Bling conectado".
+
+**Dia a dia:** Lançar > botão **Atualizar vendas (Bling)**. No ciclo em andamento a busca vai até hoje. A situação contada é a 9 (Atendido); para mudar, crie a propriedade `BLING_SITUACAO`.
+
+**Novo ciclo:** copie as linhas `vendas_bling`, `mes` (modo `calculado`, ref `vendas_bling,os_ind`) e `comissao_vos` (ref `vendas_bling,os_ind`) para o novo ciclo.

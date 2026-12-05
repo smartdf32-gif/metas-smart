@@ -269,6 +269,7 @@ window.addEventListener("beforeunload",e=>{if(Object.keys(PEND).length||saving){
 /* ---------- Tela de apuração ---------- */
 function faixaTxt(m){const u=m.tipo==="reais"?brl:fmtN;
   if(m.modo==="unidade")return `<span class="rule">${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}</span>`;
+  if(m.codigo==="vendas_bling")return `<span class="rule">Vem do Bling (só vendas Atendidas)</span>`;
   if(m.modo==="registro")return `<span class="rule">Só registro: desconta das instalações certas</span>`;
   return m.faixas.map(f=>`<span class="rule">${esc(f.nome)}: ${m.tipo==="sim_nao"?"sim":u(f.min)} → ${brl(f.premio)}</span>`).join("");}
 function statusChip(m,valor,t,temValor){
@@ -288,13 +289,14 @@ function inputFor(m,vend,val){
   return `<input type="text" inputmode="decimal" class="${m.tipo==="reais"?"":"q"}" id="${id}" data-c="${esc(m.codigo)}" data-v="${esc(vend)}" data-k="valor" value="${esc(show)}" placeholder="${m.tipo==="reais"?"R$ 0,00":"0"}" aria-label="${esc(m.meta)} ${esc(vend)}">`;
 }
 let LV=null;
-const hintMeta=m=>m.modo==="percentual"?m.faixas.map((f,i)=>{const nx=m.faixas[i+1];return fmtPct(f.premio)+(i===0&&nx?" até "+brl(nx.min-0.01):i===m.faixas.length-1?" acima de "+brl(f.min):" de "+brl(f.min)+" a "+brl(nx.min-0.01));}).join(" · ")+" (sobre o valor todo)":m.modo==="unidade"?`${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}`:m.modo==="registro"?"só para registrar (cada erro anula 1 instalação)":
+const hintMeta=m=>m.codigo==="vendas_bling"?"vem do Bling (só vendas Atendidas). Use o botão Atualizar vendas":m.modo==="percentual"?m.faixas.map((f,i)=>{const nx=m.faixas[i+1];return fmtPct(f.premio)+(i===0&&nx?" até "+brl(nx.min-0.01):i===m.faixas.length-1?" acima de "+brl(f.min):" de "+brl(f.min)+" a "+brl(nx.min-0.01));}).join(" · ")+" (sobre o valor todo)":m.modo==="unidade"?`${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}`:m.modo==="registro"?"só para registrar (cada erro anula 1 instalação)":
   m.faixas.map(f=>`${f.nome}: ${m.tipo==="reais"?brl(f.min):m.tipo==="sim_nao"?"sim":fmtN(f.min)} → ${brl(f.premio)}`).join(" · ");
 function linhaMeta(m,s){
   const c=esc(m.codigo),v=esc(s);let ent="";
   const baseCod=m.codigo.replace(/_loja$/,""),temBase=baseCod!==m.codigo&&metasDo(CICLO).some(x=>x.codigo===baseCod&&x.folga);
   if(m.escopo==="loja"){ent=`<span class="small muted">o valor da loja é digitado em 🏬 Loja</span>`+(m.part&&temBase?`<span class="small muted">Quem trabalhou: marque "Trabalhou" na meta individual acima.</span>`:m.part?`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Trabalhei</label>`:"");}
-  else if(m.modo==="calculado"||m.modo==="percentual")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">${m.modo==="percentual"?"vem de Vendas + OS":"calculado"}</span>`;
+  else if(m.codigo==="vendas_bling")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">automático do Bling</span>`;
+  else if(m.modo==="calculado"||m.modo==="percentual")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">${m.modo==="percentual"?"vem de Vendas + OS":m.tipo==="reais"?"Vendas Bling + OS":"calculado"}</span>`;
   else{ent=inputFor(m,s,get(CICLO,m.codigo,s).valor);
     if(m.modo==="unidade"||m.modo==="registro")ent+=`<span class="small muted" data-o="cv_${c}_${v}"></span>`;
     if(m.folga){const est=get(CICLO,m.codigo,s).participou?"nao":get(CICLO,m.codigo+"_loja",s).participou?"sim":"";
@@ -308,7 +310,8 @@ function renderApuracao(){
   const metas=metasDo(CICLO),vs=vendedores();
   if(LV!=="LOJA"&&!vs.includes(LV))LV=vs[0];
   let h=`<section class="card"><div class="steps"><b>1</b> Escolha quem vai lançar <b>2</b> Digite os valores <b>3</b> O prêmio aparece sozinho</div>
-    <div class="vchips">${vs.map(v=>`<button type="button" class="vchip" data-lv="${esc(v)}" aria-pressed="${v===LV}">${esc(v)}</button>`).join("")}<button type="button" class="vchip loja" data-lv="LOJA" aria-pressed="${LV==="LOJA"}">🏬 Loja (valores gerais)</button></div></section>`;
+    <div class="vchips">${vs.map(v=>`<button type="button" class="vchip" data-lv="${esc(v)}" aria-pressed="${v===LV}">${esc(v)}</button>`).join("")}<button type="button" class="vchip loja" data-lv="LOJA" aria-pressed="${LV==="LOJA"}">🏬 Loja (valores gerais)</button></div>
+    ${metas.some(m=>m.codigo==="vendas_bling")?`<div class="actions" style="margin-top:10px"><button type="button" class="btn" id="btnBling">Atualizar vendas (Bling)</button><span class="small muted" id="blingMsg"></span></div>`:""}</section>`;
   const lista=LV==="LOJA"?metas.filter(m=>m.escopo==="loja"):metas;
   if(LV==="LOJA")h+=`<div class="small muted">Valores que valem para a loja toda (metas semanais, OS da loja e bônus de fim de semana). Digite uma vez só.</div>`;
   let sec=null,corpo="";
@@ -335,7 +338,7 @@ function atualizar(){
   Object.values(r.metas).forEach(x=>{const m=x.meta;
     if(m.escopo==="loja"){const e=O("loja_"+m.codigo);if(e)e.innerHTML=statusChip(m,x.loja.valor,x.loja.tier,x.loja.valor>0)+(x.loja.tier?` <span class="small muted">${brl(x.loja.tier.premio)} por pessoa${m.part?" que trabalhou":""}</span>`:"");}
     vs.forEach(s=>{const p=x.porVend[s];const pe=O("p_"+m.codigo+"_"+s);if(pe)pe.textContent=p.premio?brl(p.premio):"—";
-      const cv=O("cv_"+m.codigo+"_"+s);if(cv)cv.textContent=m.modo==="percentual"?brl(p.valor):fmtN(p.valor);
+      const cv=O("cv_"+m.codigo+"_"+s);if(cv)cv.textContent=(m.modo==="percentual"||m.tipo==="reais"&&(m.codigo==="vendas_bling"||m.modo==="calculado"))?brl(p.valor):fmtN(p.valor);
       const se=O("s_"+m.codigo+"_"+s);if(se){let c=m.modo==="percentual"?(p.premio>0?`<span class="chip ok">${fmtPct(p.tier.pct)} de ${brl(p.valor)}</span>`:`<span class="chip no">—</span>`):m.modo==="unidade"?(p.premio>0?`<span class="chip ok">${fmtN(p.valor)} × ${brl(m.faixas[0].premio)}</span>`:`<span class="chip no">—</span>`):m.modo==="registro"?`<span class="chip no">Registro</span>`:statusChip(m,p.valor,p.tier,String(p.raw??"")!==""&&p.raw!==0);
         if(p.folga)c=`<span class="chip no">Não trabalhou</span>`;else if(!p.tier&&m.excl&&p.valor&&r.metas[m.excl]&&r.metas[m.excl].porVend[s].tier)c=`<span class="chip no">Já bateu a meta principal</span>`;se.innerHTML=c;}});
   });
@@ -375,7 +378,7 @@ function copiar(r,secoes){
 /* ---------- Métricas ---------- */
 function renderMetricas(){
   const ciclos=ciclosList(),vs=vendedores();
-  const dados=ciclos.map(c=>{const r=apurar(c.id);const fat=vs.reduce((a,s)=>a+num(get(c.id,"mes",s).valor),0);
+  const dados=ciclos.map(c=>{const r=apurar(c.id);const fat=vs.reduce((a,s)=>a+(r.metas.mes?num(r.metas.mes.porVend[s].valor):0),0);
     const bat=vs.reduce((a,s)=>a+r.porVend[s].batidas,0),pos=vs.reduce((a,s)=>a+r.porVend[s].possiveis,0);return {c,r,fat,bat,pos};});
   const maxP=Math.max(1,...dados.map(d=>d.r.total));
   let html=`<section class="card"><h2>Evolução por ciclo</h2>
@@ -385,7 +388,7 @@ function renderMetricas(){
   html+=`<section class="card"><h2>Prêmios por vendedor</h2><div class="tbl"><table><thead><tr><th>Vendedor</th>${dados.map(d=>`<th class="r">${esc(d.c.nome)}</th>`).join("")}<th class="r">Acumulado</th></tr></thead><tbody>${
    vs.map(s=>`<tr><td><b>${esc(s)}</b></td>${dados.map(d=>`<td class="r">${brl(d.r.porVend[s].total)}</td>`).join("")}<td class="r money">${brl(dados.reduce((a,d)=>a+d.r.porVend[s].total,0))}</td></tr>`).join("")}</tbody></table></div></section>`;
   html+=`<section class="card"><h2>Faturamento individual por vendedor</h2><div class="tbl"><table><thead><tr><th>Vendedor</th>${dados.map(d=>`<th class="r">${esc(d.c.nome)}</th>`).join("")}</tr></thead><tbody>${
-   vs.map(s=>`<tr><td><b>${esc(s)}</b></td>${dados.map(d=>{const v=num(get(d.c.id,"mes",s).valor),t=d.r.metas.mes&&d.r.metas.mes.porVend[s].tier;return `<td class="r">${v?brl(v):"—"}${t?` <span class="chip ok">${esc(t.nome)}</span>`:""}</td>`;}).join("")}</tr>`).join("")}</tbody></table></div></section>`;
+   vs.map(s=>`<tr><td><b>${esc(s)}</b></td>${dados.map(d=>{const v=d.r.metas.mes?num(d.r.metas.mes.porVend[s].valor):0,t=d.r.metas.mes&&d.r.metas.mes.porVend[s].tier;return `<td class="r">${v?brl(v):"—"}${t?` <span class="chip ok">${esc(t.nome)}</span>`:""}</td>`;}).join("")}</tr>`).join("")}</tbody></table></div></section>`;
   html+=`<section class="card"><h2>Taxa de metas batidas por vendedor</h2><div class="tbl"><table><thead><tr><th>Vendedor</th>${dados.map(d=>`<th class="r">${esc(d.c.nome)}</th>`).join("")}</tr></thead><tbody>${
    vs.map(s=>`<tr><td><b>${esc(s)}</b></td>${dados.map(d=>{const p=d.r.porVend[s];return `<td class="r">${p.possiveis?Math.round(p.batidas/p.possiveis*100)+"%":"—"}</td>`;}).join("")}</tr>`).join("")}</tbody></table></div></section>
    <div class="actions"><button class="btn ghost" id="reconf">Trocar conexão</button></div>`;
@@ -554,6 +557,19 @@ $("#ciclo").addEventListener("change",e=>{CICLO=e.target.value;render();});
 
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
 loadCfg();
+
+/* ---------- Vendas do Bling ---------- */
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("#btnBling");if(!b)return;
+  const row=DB.campanhas.find(c=>String(c.ciclo)===CICLO);if(!row)return;
+  const msg=$("#blingMsg");b.disabled=true;msg.textContent="Buscando no Bling… pode levar até 1 minuto";
+  try{
+    const r=await api({acao:"vendas_bling",ciclo:CICLO,inicio:String(row.inicio),fim:String(row.fim)});
+    let n=0;Object.keys(r.vendas).forEach(s=>{LANC[[CICLO,"vendas_bling",s].join("|")]={valor:r.vendas[s].valor,participou:false};n+=r.vendas[s].pedidos;});
+    st("Vendas atualizadas "+r.em.slice(11));render();
+    const m2=$("#blingMsg");if(m2)m2.textContent="Pronto: "+n+" pedidos Atendidos até "+r.ate.split("-").reverse().join("/");
+  }catch(err){msg.textContent="Não atualizou: "+err.message;msg.style.color="#b3261e";b.disabled=false;}
+});
 if(CFG&&CFG.url) carregar().catch(e=>renderSetup("Não conectou: "+e.message)); else renderSetup();
 </script>
 </body>
