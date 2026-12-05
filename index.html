@@ -72,6 +72,11 @@ input[type=number]{width:70px}
 .lin input[type=text]{width:100%;max-width:190px;font-size:16px;padding:10px 12px}
 .lin input[type=checkbox]{width:26px;height:26px}
 .lpr{text-align:right}.lpg{text-align:right}
+.seg{display:inline-flex;border:2px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{font:inherit;font-size:14px;font-weight:600;padding:9px 12px;border:0;background:transparent;color:var(--fg);cursor:pointer;min-height:42px}
+.seg button+button{border-left:2px solid var(--line)}
+.seg button[aria-pressed=true]:first-child{background:var(--ok-soft);color:var(--ok);box-shadow:inset 0 0 0 2px var(--ok)}
+.seg button[aria-pressed=true]:last-child{background:var(--warn-soft);color:var(--warn);box-shadow:inset 0 0 0 2px var(--warn)}
 .pgl{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
 .totbar{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
 .totbar b{display:block;font-family:var(--display);font-size:20px;font-variant-numeric:tabular-nums}
@@ -287,11 +292,13 @@ const hintMeta=m=>m.modo==="percentual"?m.faixas.map((f,i)=>{const nx=m.faixas[i
   m.faixas.map(f=>`${f.nome}: ${m.tipo==="reais"?brl(f.min):m.tipo==="sim_nao"?"sim":fmtN(f.min)} → ${brl(f.premio)}`).join(" · ");
 function linhaMeta(m,s){
   const c=esc(m.codigo),v=esc(s);let ent="";
-  if(m.escopo==="loja"){ent=`<span class="small muted">o valor da loja é digitado em 🏬 Loja</span>`+(m.part?`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Trabalhei</label>`:"");}
+  const baseCod=m.codigo.replace(/_loja$/,""),temBase=baseCod!==m.codigo&&metasDo(CICLO).some(x=>x.codigo===baseCod&&x.folga);
+  if(m.escopo==="loja"){ent=`<span class="small muted">o valor da loja é digitado em 🏬 Loja</span>`+(m.part&&temBase?`<span class="small muted">Quem trabalhou: marque "Trabalhou" na meta individual acima.</span>`:m.part?`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Trabalhei</label>`:"");}
   else if(m.modo==="calculado"||m.modo==="percentual")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">${m.modo==="percentual"?"vem de Vendas + OS":"calculado"}</span>`;
   else{ent=inputFor(m,s,get(CICLO,m.codigo,s).valor);
     if(m.modo==="unidade"||m.modo==="registro")ent+=`<span class="small muted" data-o="cv_${c}_${v}"></span>`;
-    if(m.folga)ent+=`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Não trabalhou</label>`;}
+    if(m.folga){const est=get(CICLO,m.codigo,s).participou?"nao":get(CICLO,m.codigo+"_loja",s).participou?"sim":"";
+      ent+=`<div class="seg" role="group" aria-label="Trabalhou no fim de semana?" data-seg="${c}|${v}"><button type="button" data-trab="1" aria-pressed="${est==="sim"}">✓ Trabalhou</button><button type="button" data-trab="0" aria-pressed="${est==="nao"}">✗ Não trabalhou</button></div>`;}}
   const st=m.escopo==="loja"?`<span data-o="loja_${c}"></span>`:`<span data-o="s_${c}_${v}"></span>`;
   return `<div class="lrow"><div class="lname"><b>${esc(m.meta)}</b><small>${esc(m.periodo||"")}${m.pagamento?" · pago: "+esc(m.pagamento):""}</small><small>${esc(hintMeta(m))}</small>${m.obs?`<small>${esc(m.obs)}</small>`:""}</div>
     <div class="lin">${ent}</div><div class="lst">${st}</div><div class="lpr"><b class="money" data-o="p_${c}_${v}"></b></div><div class="lpg">${m.modo==="registro"?"":`<label class="pgl"><input type="checkbox" class="pgbox" data-pg="${c}|${v}" data-c="pg_${c}" data-v="${v}" data-k="valor" ${PG(m.codigo,s)?"checked":""}> Pago</label>`}</div></div>`;
@@ -535,7 +542,10 @@ document.addEventListener("change",e=>{const t=e.target;
   if(t.type==="checkbox"){marcar(t.dataset.c,t.dataset.v,{[t.dataset.k]:t.dataset.k==="valor"?(t.checked?1:0):t.checked});atualizar();}});
 document.addEventListener("input",e=>{const t=e.target;if(!t.dataset||!t.dataset.c||t.type==="checkbox")return;
   const raw=t.value.trim();marcar(t.dataset.c,t.dataset.v,{valor:raw===""?"":num(raw)});atualizar();});
-document.addEventListener("click",e=>{const b=e.target.closest("button[data-lv]");if(!b)return;LV=b.dataset.lv;renderApuracao();window.scrollTo({top:0});});
+document.addEventListener("click",e=>{const tb=e.target.closest("button[data-trab]");if(tb){const g=tb.closest("[data-seg]"),[cod,vend]=g.dataset.seg.split("|"),ativo=tb.getAttribute("aria-pressed")==="true",w=ativo?null:tb.dataset.trab==="1";
+  g.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed","false"));if(w!==null)tb.setAttribute("aria-pressed","true");
+  marcar(cod,vend,{participou:w===false});marcar(cod+"_loja",vend,{participou:w===true});atualizar();return;}
+  const b=e.target.closest("button[data-lv]");if(!b)return;LV=b.dataset.lv;renderApuracao();window.scrollTo({top:0});});
 document.addEventListener("focusin",e=>{const t=e.target;if(t.matches&&t.matches(".lin input[type=text]"))setTimeout(()=>t.select(),0);});
 document.addEventListener("keydown",e=>{const t=e.target;if(e.key!=="Enter"||!t.matches||!t.matches(".lin input[type=text]"))return;e.preventDefault();
   const all=[...document.querySelectorAll(".lin input[type=text]")],i=all.indexOf(t);if(all[i+1])all[i+1].focus();else t.blur();});
