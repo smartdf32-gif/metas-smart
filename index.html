@@ -145,6 +145,7 @@ let timer=null, saving=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const brl=n=>Number(n||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const fmtPct=n=>Number(n).toLocaleString("pt-BR",{maximumFractionDigits:2})+"%";
 const fmtN=n=>Number(n||0).toLocaleString("pt-BR");
 function num(v){if(v===null||v===undefined)return 0;if(typeof v==="number")return v;let t=String(v).trim().replace(/[R$\s]/g,"");if(!t)return 0;
   if(t.includes(",")) t=t.replace(/\./g,"").replace(",","."); else if(/^\d{1,3}(\.\d{3})+$/.test(t)) t=t.replace(/\./g,"");
@@ -227,6 +228,8 @@ function apurar(ciclo){
       vs.forEach(s=>{
         if(m.modo){let v=qtdCod(ciclo,m.codigo,s),raw=v,t=null,premio=0;const sub=()=>m.ref.reduce((a,c)=>a+qtdCod(ciclo,c,s),0);
           if(m.modo==="calculado"){v=sub();raw=v;t=tier(v,m.faixas);premio=t?t.premio:0;}
+          else if(m.modo==="percentual"){v=m.ref.length?sub():qtdCod(ciclo,m.codigo,s);raw=v;let f=null;m.faixas.forEach(x=>{if(v>=x.min)f=x;});
+            if(f){premio=Math.round(v*f.premio)/100;t={nome:fmtPct(f.premio),premio,pct:f.premio,min:f.min};}}
           else if(m.modo==="unidade"){if(m.ref.length)v=Math.max(0,v-sub());const rate=(m.faixas[0]||{}).premio||0;premio=v*rate;if(premio>0)t={nome:"Meta",premio:rate,min:1};}
           r.porVend[s]={valor:v,raw,tier:t,premio,folga:false};return;}
         const raw=get(ciclo,m.codigo,s).valor;const v=num(raw);let t=tier(v,m.faixas);
@@ -280,12 +283,12 @@ function inputFor(m,vend,val){
   return `<input type="text" inputmode="decimal" class="${m.tipo==="reais"?"":"q"}" id="${id}" data-c="${esc(m.codigo)}" data-v="${esc(vend)}" data-k="valor" value="${esc(show)}" placeholder="${m.tipo==="reais"?"R$ 0,00":"0"}" aria-label="${esc(m.meta)} ${esc(vend)}">`;
 }
 let LV=null;
-const hintMeta=m=>m.modo==="unidade"?`${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}`:m.modo==="registro"?"só para registrar (cada erro anula 1 instalação)":
+const hintMeta=m=>m.modo==="percentual"?m.faixas.map((f,i)=>{const nx=m.faixas[i+1];return fmtPct(f.premio)+(i===0&&nx?" até "+brl(nx.min-0.01):i===m.faixas.length-1?" acima de "+brl(f.min):" de "+brl(f.min)+" a "+brl(nx.min-0.01));}).join(" · ")+" (sobre o valor todo)":m.modo==="unidade"?`${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}`:m.modo==="registro"?"só para registrar (cada erro anula 1 instalação)":
   m.faixas.map(f=>`${f.nome}: ${m.tipo==="reais"?brl(f.min):m.tipo==="sim_nao"?"sim":fmtN(f.min)} → ${brl(f.premio)}`).join(" · ");
 function linhaMeta(m,s){
   const c=esc(m.codigo),v=esc(s);let ent="";
   if(m.escopo==="loja"){ent=`<span class="small muted">o valor da loja é digitado em 🏬 Loja</span>`+(m.part?`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Trabalhei</label>`:"");}
-  else if(m.modo==="calculado")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">calculado</span>`;
+  else if(m.modo==="calculado"||m.modo==="percentual")ent=`<b data-o="cv_${c}_${v}">0</b> <span class="small muted">${m.modo==="percentual"?"vem de Vendas + OS":"calculado"}</span>`;
   else{ent=inputFor(m,s,get(CICLO,m.codigo,s).valor);
     if(m.modo==="unidade"||m.modo==="registro")ent+=`<span class="small muted" data-o="cv_${c}_${v}"></span>`;
     if(m.folga)ent+=`<label class="pgl"><input type="checkbox" data-c="${c}" data-v="${v}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""}> Não trabalhou</label>`;}
@@ -325,8 +328,8 @@ function atualizar(){
   Object.values(r.metas).forEach(x=>{const m=x.meta;
     if(m.escopo==="loja"){const e=O("loja_"+m.codigo);if(e)e.innerHTML=statusChip(m,x.loja.valor,x.loja.tier,x.loja.valor>0)+(x.loja.tier?` <span class="small muted">${brl(x.loja.tier.premio)} por pessoa${m.part?" que trabalhou":""}</span>`:"");}
     vs.forEach(s=>{const p=x.porVend[s];const pe=O("p_"+m.codigo+"_"+s);if(pe)pe.textContent=p.premio?brl(p.premio):"—";
-      const cv=O("cv_"+m.codigo+"_"+s);if(cv)cv.textContent=fmtN(p.valor);
-      const se=O("s_"+m.codigo+"_"+s);if(se){let c=m.modo==="unidade"?(p.premio>0?`<span class="chip ok">${fmtN(p.valor)} × ${brl(m.faixas[0].premio)}</span>`:`<span class="chip no">—</span>`):m.modo==="registro"?`<span class="chip no">Registro</span>`:statusChip(m,p.valor,p.tier,String(p.raw??"")!==""&&p.raw!==0);
+      const cv=O("cv_"+m.codigo+"_"+s);if(cv)cv.textContent=m.modo==="percentual"?brl(p.valor):fmtN(p.valor);
+      const se=O("s_"+m.codigo+"_"+s);if(se){let c=m.modo==="percentual"?(p.premio>0?`<span class="chip ok">${fmtPct(p.tier.pct)} de ${brl(p.valor)}</span>`:`<span class="chip no">—</span>`):m.modo==="unidade"?(p.premio>0?`<span class="chip ok">${fmtN(p.valor)} × ${brl(m.faixas[0].premio)}</span>`:`<span class="chip no">—</span>`):m.modo==="registro"?`<span class="chip no">Registro</span>`:statusChip(m,p.valor,p.tier,String(p.raw??"")!==""&&p.raw!==0);
         if(p.folga)c=`<span class="chip no">Não trabalhou</span>`;else if(!p.tier&&m.excl&&p.valor&&r.metas[m.excl]&&r.metas[m.excl].porVend[s].tier)c=`<span class="chip no">Já bateu a meta principal</span>`;se.innerHTML=c;}});
   });
   // resumo
@@ -468,6 +471,7 @@ const fmtV=(m,v)=>m.tipo==="reais"?brl(v):m.tipo==="sim_nao"?(v?"Sim":"Não"):fm
 function resultado(d){
   const m=d.m;
   if(d.folga)return ["Não trabalhou","no"];
+  if(m.modo==="percentual")return d.premio>0?[fmtPct(d.tier.pct)+" de "+brl(d.valor),"ok"]:["Sem valor lançado","no"];
   if(m.modo==="unidade")return d.premio>0?[fmtN(d.valor)+" × "+brl(m.faixas[0].premio),"ok"]:["Sem valor lançado","no"];
   if(m.modo==="registro")return [d.valor?"Registrado: "+fmtN(d.valor):"Sem registro","no"];
   if(d.excluido)return ["Já recebeu a meta principal","no"];
@@ -510,7 +514,7 @@ function msgVend(s){
   [...new Set(det.map(d=>d.m.secao))].forEach(sc=>{
     const it=det.filter(d=>d.m.secao===sc&&d.premio>0);if(!it.length)return;any=true;
     t+=`\n*${sc.replace(/^\d+\.\s*/,"")}*\n`;
-    it.forEach(d=>{t+=`✔ ${d.m.meta}${d.m.periodo?" ("+d.m.periodo+")":""}${d.m.modo==="unidade"?" - "+fmtN(d.valor)+" × "+brl(d.m.faixas[0].premio):d.tier&&d.tier.nome!=="Meta"?" - "+d.tier.nome:""}: ${brl(d.premio)}\n`;});
+    it.forEach(d=>{t+=`✔ ${d.m.meta}${d.m.periodo?" ("+d.m.periodo+")":""}${d.m.modo==="percentual"?" - "+fmtPct(d.tier.pct)+" de "+brl(d.valor):d.m.modo==="unidade"?" - "+fmtN(d.valor)+" × "+brl(d.m.faixas[0].premio):d.tier&&d.tier.nome!=="Meta"?" - "+d.tier.nome:""}: ${brl(d.premio)}\n`;});
   });
   if(!any)t+="\nAinda não há metas batidas neste ciclo.\n";
   t+=`\n*Total a receber: ${brl(r.porVend[s].total)}*\n\nPagamento: metas semanais e de fim de semana na segunda-feira seguinte. As demais, até o 5º dia útil do mês seguinte.`;

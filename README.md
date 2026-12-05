@@ -68,6 +68,7 @@ Isso vale para toda meta individual cuja `secao` tenha o texto "Fim de semana". 
 ## Campanhas pagas por unidade
 Duas colunas extras na aba **Campanhas** (`modo` e `ref`) permitem outros tipos de meta:
 - `modo = unidade`: o prêmio é a quantidade lançada vezes o valor da linha (ex.: R$ 20 por Android vendido). Se `ref` tiver o código de uma meta de registro, cada unidade registrada lá anula 1 da quantidade (instalação errada).
+- `modo = percentual`: o prêmio é uma porcentagem do valor da meta indicada em `ref` (ex.: `mes`). Em `minimo` vai o início de cada faixa (0, 20000, 30000) e em `premio` a porcentagem (1, 1.4, 2). A porcentagem da faixa vale sobre o valor todo.
 - `modo = registro`: só guarda a quantidade, sem prêmio (ex.: instalações erradas).
 - `modo = calculado`: a quantidade é a soma das metas listadas em `ref` (ex.: `ap_android,ap_iphone`) e as faixas valem normalmente (ex.: 5 ou mais aparelhos → R$ 70).
 
