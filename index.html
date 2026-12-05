@@ -55,6 +55,11 @@ th{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--mute
 tfoot td{font-weight:600;background:var(--surface-2)}
 input[type=text],input[type=password],input[type=url]{font:inherit;font-variant-numeric:tabular-nums;width:130px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
 input.q{width:70px}
+input[type=date],input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+input[type=number]{width:70px}
+.folhabox{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-top:1px dashed var(--line);padding-top:10px}
+.addrow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.addrow label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);vertical-align:middle}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .chip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px}
@@ -104,6 +109,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);vertical-
   <div class="tabs" id="tabs" hidden>
     <button type="button" data-v="apuracao" aria-pressed="true">Apuração</button>
     <button type="button" data-v="metricas" aria-pressed="false">Métricas</button>
+    <button type="button" data-v="controles" aria-pressed="false">Controles</button>
     <button type="button" data-v="relatorio" aria-pressed="false">Relatórios</button>
   </div>
   <div class="actions"><select id="ciclo" aria-label="Ciclo" hidden></select><span class="st" id="st"></span></div>
@@ -172,6 +178,7 @@ function metasDo(ciclo){
     if(!m[k]) m[k]={codigo:k,meta:c.meta,secao:c.secao,ordem:num(c.ordem),periodo:c.periodo,escopo:String(c.escopo).toLowerCase(),
       tipo:String(c.tipo_valor).toLowerCase(),part:String(c.so_quem_participou).toLowerCase()==="sim",excl:String(c.exclui_se_bateu||""),
       pagamento:c.pagamento,obs:c.observacao,faixas:[],
+      modo:String(c.modo||"").toLowerCase().trim(),ref:String(c.ref||"").split(",").map(x=>x.trim()).filter(Boolean),
       folga:/fim de semana/i.test(String(c.secao))&&String(c.escopo).toLowerCase()==="individual"};
     m[k].faixas.push({nome:c.faixa,min:num(c.minimo),premio:num(c.premio)});
   });
@@ -179,6 +186,12 @@ function metasDo(ciclo){
   return list.sort((a,b)=>a.ordem-b.ordem);
 }
 const get=(ciclo,cod,v)=>LANC[[ciclo,cod,v].join("|")]||{valor:"",participou:false};
+/* registros do dia: codigo = r~meta~data~codigo_venda~uid (um por venda/instalação) */
+function regsDe(ciclo,cod,s){const out=[],pre=ciclo+"|r~"+cod+"~",suf="|"+s;
+  for(const k in LANC){if(!k.startsWith(pre)||!k.endsWith(suf))continue;const v=LANC[k];if(v.valor===""||v.valor===null||v.valor===undefined)continue;
+    const key=k.slice(ciclo.length+1,k.length-suf.length),p=key.split("~");out.push({key,data:p[2]||"",cv:p[3]||"",uid:p[4]||"",qtd:num(v.valor),cod});}
+  return out.sort((a,b)=>a.data.localeCompare(b.data)||a.uid.localeCompare(b.uid));}
+const qtdCod=(ciclo,cod,s)=>regsDe(ciclo,cod,s).reduce((a,x)=>a+x.qtd,0)+num(get(ciclo,cod,s).valor);
 
 /* ---------- Motor de cálculo ---------- */
 function tier(v,faixas){let t=null;faixas.forEach(f=>{if(v>=f.min&&f.min>0)t=f;});return t;}
@@ -194,14 +207,19 @@ function apurar(ciclo){
         const folga=base!==m.codigo&&!!get(ciclo,base,s).participou;
         const ok=t&&(!m.part||p)&&!folga;r.porVend[s]={tier:ok?t:null,premio:ok?t.premio:0,participou:p,folga};});
     }else{
-      vs.forEach(s=>{const raw=get(ciclo,m.codigo,s).valor;const v=num(raw);let t=tier(v,m.faixas);
+      vs.forEach(s=>{
+        if(m.modo){let v=qtdCod(ciclo,m.codigo,s),raw=v,t=null,premio=0;const sub=()=>m.ref.reduce((a,c)=>a+qtdCod(ciclo,c,s),0);
+          if(m.modo==="calculado"){v=sub();raw=v;t=tier(v,m.faixas);premio=t?t.premio:0;}
+          else if(m.modo==="unidade"){if(m.ref.length)v=Math.max(0,v-sub());const rate=(m.faixas[0]||{}).premio||0;premio=v*rate;if(premio>0)t={nome:"Meta",premio:rate,min:1};}
+          r.porVend[s]={valor:v,raw,tier:t,premio,folga:false};return;}
+        const raw=get(ciclo,m.codigo,s).valor;const v=num(raw);let t=tier(v,m.faixas);
         const folga=!!(m.folga&&get(ciclo,m.codigo,s).participou);if(folga)t=null;
         if(t&&m.excl&&hitInd[m.excl+"|"+s])t=null;
         if(t)hitInd[m.codigo+"|"+s]=true;
         r.porVend[s]={valor:v,raw,tier:t,premio:t?t.premio:0,folga};});
     }
     vs.forEach(s=>{const x=r.porVend[s],pv=res.porVend[s];pv.total+=x.premio;pv.secoes[m.secao]=(pv.secoes[m.secao]||0)+x.premio;
-      if(!m.excl&&!x.folga&&(!m.part||x.participou)){pv.possiveis++;if(x.premio)pv.batidas++;}});
+      if(!m.excl&&!m.modo&&!x.folga&&(!m.part||x.participou)){pv.possiveis++;if(x.premio)pv.batidas++;}});
     res.metas[m.codigo]=r;
   });
   res.total=vs.reduce((a,s)=>a+res.porVend[s].total,0);
@@ -225,6 +243,8 @@ window.addEventListener("beforeunload",e=>{if(Object.keys(PEND).length||saving){
 
 /* ---------- Tela de apuração ---------- */
 function faixaTxt(m){const u=m.tipo==="reais"?brl:fmtN;
+  if(m.modo==="unidade")return `<span class="rule">${brl((m.faixas[0]||{}).premio||0)} por unidade${m.ref.length?" (cada erro anula 1)":""}</span>`;
+  if(m.modo==="registro")return `<span class="rule">Só registro: desconta das instalações certas</span>`;
   return m.faixas.map(f=>`<span class="rule">${esc(f.nome)}: ${m.tipo==="sim_nao"?"sim":u(f.min)} → ${brl(f.premio)}</span>`).join("");}
 function statusChip(m,valor,t,temValor){
   if(t)return `<span class="chip ok">${esc(t.nome==="Meta"?"Batida ✓":t.nome)}</span>`;
@@ -258,7 +278,7 @@ function renderApuracao(){
         vs.map(s=>`<tr><td><b>${esc(s)}</b></td>${m.part?`<td><input type="checkbox" data-c="${esc(m.codigo)}" data-v="${esc(s)}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""} aria-label="Trabalhou ${esc(s)}"></td>`:""}<td class="r money" data-o="p_${esc(m.codigo)}_${esc(s)}"></td>${pgCell(m,s)}</tr>`).join("")}</tbody></table></div>`;
     }else{
       html+=`<div class="tbl"><table><thead><tr><th>Vendedor</th><th>${m.tipo==="reais"?"Valor apurado":m.tipo==="sim_nao"?"Sim?":"Quantidade"}</th><th>Status</th>${m.folga?"<th>Não trabalhou</th>":""}<th class="r">Prêmio</th><th>Pago</th></tr></thead><tbody>${
-        vs.map(s=>`<tr><td><b>${esc(s)}</b></td><td>${inputFor(m,s,get(CICLO,m.codigo,s).valor)}</td><td data-o="s_${esc(m.codigo)}_${esc(s)}"></td>${m.folga?`<td><input type="checkbox" id="f_${esc(m.codigo)}_${esc(s)}" data-c="${esc(m.codigo)}" data-v="${esc(s)}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""} aria-label="Não trabalhou ${esc(s)}"></td>`:""}<td class="r money" data-o="p_${esc(m.codigo)}_${esc(s)}"></td>${pgCell(m,s)}</tr>`).join("")}</tbody></table></div>`;
+        vs.map(s=>`<tr><td><b>${esc(s)}</b></td><td>${m.modo?`<b data-o="cv_${esc(m.codigo)}_${esc(s)}">0</b>${m.modo!=="calculado"?` <button type="button" class="btn ghost mini" data-go="${esc(s)}">Registros</button>`:""}`:inputFor(m,s,get(CICLO,m.codigo,s).valor)}</td><td data-o="s_${esc(m.codigo)}_${esc(s)}"></td>${m.folga?`<td><input type="checkbox" id="f_${esc(m.codigo)}_${esc(s)}" data-c="${esc(m.codigo)}" data-v="${esc(s)}" data-k="participou" ${get(CICLO,m.codigo,s).participou?"checked":""} aria-label="Não trabalhou ${esc(s)}"></td>`:""}<td class="r money" data-o="p_${esc(m.codigo)}_${esc(s)}"></td>${pgCell(m,s)}</tr>`).join("")}</tbody></table></div>`;
     }
     html+=`</section>`;
   });
@@ -267,12 +287,14 @@ function renderApuracao(){
 }
 const O=k=>document.querySelector(`[data-o="${CSS.escape(k)}"]`);
 function atualizar(){
+  if(VIEW==="controles"){ctrlChips();return;}
   if(VIEW!=="apuracao")return;
   const r=apurar(CICLO),vs=vendedores();
   Object.values(r.metas).forEach(x=>{const m=x.meta;
     if(m.escopo==="loja"){const e=O("loja_"+m.codigo);if(e)e.innerHTML=statusChip(m,x.loja.valor,x.loja.tier,x.loja.valor>0)+(x.loja.tier?` <span class="small muted">${brl(x.loja.tier.premio)} por pessoa${m.part?" que trabalhou":""}</span>`:"");}
     vs.forEach(s=>{const p=x.porVend[s];const pe=O("p_"+m.codigo+"_"+s);if(pe)pe.textContent=p.premio?brl(p.premio):"—";
-      const se=O("s_"+m.codigo+"_"+s);if(se){let c=statusChip(m,p.valor,p.tier,String(p.raw??"")!==""&&p.raw!==0);
+      const cv=O("cv_"+m.codigo+"_"+s);if(cv)cv.textContent=fmtN(p.valor);
+      const se=O("s_"+m.codigo+"_"+s);if(se){let c=m.modo==="unidade"?(p.premio>0?`<span class="chip ok">${fmtN(p.valor)} × ${brl(m.faixas[0].premio)}</span>`:`<span class="chip no">—</span>`):m.modo==="registro"?`<span class="chip no">Registro</span>`:statusChip(m,p.valor,p.tier,String(p.raw??"")!==""&&p.raw!==0);
         if(p.folga)c=`<span class="chip no">Não trabalhou</span>`;else if(!p.tier&&m.excl&&p.valor&&r.metas[m.excl]&&r.metas[m.excl].porVend[s].tier)c=`<span class="chip no">Já bateu a meta principal</span>`;se.innerHTML=c;}});
   });
   // resumo
@@ -327,8 +349,76 @@ function renderMetricas(){
   $("#reconf").onclick=()=>renderSetup();
 }
 
-function render(){VIEW==="apuracao"?renderApuracao():VIEW==="metricas"?renderMetricas():renderRelatorio();
+function render(){VIEW==="apuracao"?renderApuracao():VIEW==="metricas"?renderMetricas():VIEW==="controles"?renderControles():renderRelatorio();
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===VIEW)));}
+
+/* ---------- Controles (folhas de papel) ---------- */
+let CTRLV=null;
+const hoje=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+const fdata=d=>{const p=String(d).split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0].slice(2):d;};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+function ctrlTotais(s,r){const metas=metasDo(CICLO),has=c=>metas.some(m=>m.codigo===c),P=c=>has(c)?r.metas[c].porVend[s].premio:0;
+  return {apar:P("ap_android")+P("ap_iphone")+P("ap_bonus"),hid:P("hid_cel")+P("hid_tab"),virus:P("virus")};}
+function ctrlChips(){const s=CTRLV;if(!s)return;const r=apurar(CICLO),t=ctrlTotais(s,r);
+  ["apar","hid","virus"].forEach(id=>{const e=O("fb_"+id);if(!e)return;const f=get(CICLO,"folha_"+id,s).valor;
+    if(String(f).trim()===""){e.innerHTML=`<span class="chip no">App: ${brl(t[id])}</span>`;return;}
+    const d=num(f)-t[id];e.innerHTML=Math.abs(d)<0.005?`<span class="chip ok">Confere ✓ ${brl(t[id])}</span>`:`<span class="chip warn">Diferença ${brl(d)} (app ${brl(t[id])})</span>`;});}
+function renderControles(){
+  if(!CICLO){$("#main").innerHTML=`<div class="card">Nenhum ciclo cadastrado na aba Campanhas.</div>`;return;}
+  const vs=vendedores();if(!vs.includes(CTRLV))CTRLV=vs[0];
+  const s=CTRLV,metas=metasDo(CICLO),has=c=>metas.some(m=>m.codigo===c),r=apurar(CICLO);
+  const rate=c=>((metas.find(m=>m.codigo===c)||{faixas:[{premio:0}]}).faixas[0]||{premio:0}).premio;
+  const rem=k=>`<button type="button" class="btn ghost mini" data-del="${esc(k)}" aria-label="Apagar registro">Apagar</button>`;
+  const folha=id=>{const f=get(CICLO,"folha_"+id,s).valor,tem=String(f).trim()!=="";
+    return `<div class="folhabox"><label>Total da folha assinada (R$) <input type="text" inputmode="decimal" data-c="folha_${id}" data-v="${esc(s)}" data-k="valor" value="${tem?esc(num(f).toLocaleString("pt-BR",{maximumFractionDigits:2})):""}" placeholder="R$ 0,00"></label><span data-o="fb_${id}"></span></div>`;};
+  const falta=`<div class="small muted">Esta campanha não existe neste ciclo.</div>`;
+  let h=`<section class="card"><h2>Controles por vendedor</h2><div class="actions"><label for="ctSel">Vendedor</label><select id="ctSel" class="sel">${vs.map(v=>`<option ${v===s?"selected":""}>${esc(v)}</option>`).join("")}</select></div>
+    <div class="small muted">Lance cada venda ou instalação, igual à folha de papel. O total vira o prêmio na Apuração. No fim, digite o total da folha assinada para conferir.</div></section>`;
+  // aparelhos
+  h+=`<section class="card"><div class="meta-head"><h3>Venda de aparelhos</h3><span class="small muted">Android ${brl(rate("ap_android"))} · iPhone ${brl(rate("ap_iphone"))} · 5 ou mais: +${brl(rate("ap_bonus"))}</span></div>`;
+  if(!has("ap_android")&&!has("ap_iphone"))h+=falta;else{
+    const rg=[...regsDe(CICLO,"ap_android",s),...regsDe(CICLO,"ap_iphone",s)].sort((a,b)=>a.data.localeCompare(b.data)||a.uid.localeCompare(b.uid));
+    const na=qtdCod(CICLO,"ap_android",s),ni=qtdCod(CICLO,"ap_iphone",s),ex=has("ap_bonus")?r.metas.ap_bonus.porVend[s].premio:0;
+    h+=`<div class="addrow"><label>Data<input type="date" id="ap_d" value="${hoje()}"></label><label>Código da venda<input type="text" id="ap_cv" placeholder="Ex.: 12345"></label>
+      <label>Aparelho<select id="ap_t" class="sel"><option value="ap_android">Android</option><option value="ap_iphone">iPhone</option></select></label><button type="button" class="btn" data-add="apar">Adicionar</button></div>
+      <div class="tbl"><table><thead><tr><th>Data</th><th>Código da venda</th><th>Aparelho</th><th class="r">Valor</th><th></th></tr></thead><tbody>${rg.length?rg.map(x=>`<tr><td>${fdata(x.data)}</td><td>${esc(x.cv)||"—"}</td><td>${x.cod==="ap_iphone"?"iPhone":"Android"}</td><td class="r">${brl(x.qtd*rate(x.cod))}</td><td>${rem(x.key)}</td></tr>`).join(""):`<tr><td colspan="5" class="muted">Nenhuma venda registrada.</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="3">Android ${fmtN(na)} × ${brl(rate("ap_android"))} · iPhone ${fmtN(ni)} × ${brl(rate("ap_iphone"))}${ex?` · Extra ${brl(ex)}`:""}</td><td class="r">${brl(ctrlTotais(s,r).apar)}</td><td></td></tr></tfoot></table></div>${folha("apar")}`;}
+  h+=`</section>`;
+  // hidrogel
+  h+=`<section class="card"><div class="meta-head"><h3>Instalação de hidrogel</h3><span class="small muted">Celular ${brl(rate("hid_cel"))} · Tablet ${brl(rate("hid_tab"))} · cada errada anula 1</span></div>`;
+  if(!has("hid_cel")&&!has("hid_tab"))h+=falta;else{
+    const cods={hid_cel:"c",hid_tab:"t",hid_cel_erro:"ec",hid_tab_erro:"et"},g={};
+    Object.keys(cods).forEach(c=>regsDe(CICLO,c,s).forEach(x=>{const k=x.data+"|"+x.uid;(g[k]=g[k]||{data:x.data,c:0,t:0,ec:0,et:0,keys:[]})[cods[c]]+=x.qtd;g[k].keys.push(x.key);}));
+    const rows=Object.values(g).sort((a,b)=>a.data.localeCompare(b.data));
+    const tot=k=>rows.reduce((a,x)=>a+x[k],0),pc=r.metas.hid_cel?r.metas.hid_cel.porVend[s]:{valor:0,premio:0},pt=r.metas.hid_tab?r.metas.hid_tab.porVend[s]:{valor:0,premio:0};
+    h+=`<div class="addrow"><label>Data<input type="date" id="hd_d" value="${hoje()}"></label><label>Celular (C)<input type="number" min="0" id="hd_c" placeholder="0"></label><label>Tablet (T)<input type="number" min="0" id="hd_t" placeholder="0"></label>
+      <label>Errada cel. (EC)<input type="number" min="0" id="hd_ec" placeholder="0"></label><label>Errada tablet (ET)<input type="number" min="0" id="hd_et" placeholder="0"></label><button type="button" class="btn" data-add="hid">Adicionar</button></div>
+      <div class="tbl"><table><thead><tr><th>Data</th><th class="r">C</th><th class="r">T</th><th class="r">EC</th><th class="r">ET</th><th></th></tr></thead><tbody>${rows.length?rows.map(x=>`<tr><td>${fdata(x.data)}</td><td class="r">${x.c||"—"}</td><td class="r">${x.t||"—"}</td><td class="r">${x.ec||"—"}</td><td class="r">${x.et||"—"}</td><td>${rem(x.keys.join(","))}</td></tr>`).join(""):`<tr><td colspan="6" class="muted">Nenhuma instalação registrada.</td></tr>`}</tbody>
+      <tfoot><tr><td>Total</td><td class="r">${tot("c")}</td><td class="r">${tot("t")}</td><td class="r">${tot("ec")}</td><td class="r">${tot("et")}</td><td></td></tr></tfoot></table></div>
+      <div class="small muted">Celular: ${fmtN(pc.valor)} válidas × ${brl(rate("hid_cel"))} = ${brl(pc.premio)} · Tablet: ${fmtN(pt.valor)} válidas × ${brl(rate("hid_tab"))} = ${brl(pt.premio)} · <b>Total ${brl(ctrlTotais(s,r).hid)}</b></div>${folha("hid")}`;}
+  h+=`</section>`;
+  // virus
+  h+=`<section class="card"><div class="meta-head"><h3>Remoção de vírus</h3><span class="small muted">${brl(rate("virus"))} por celular</span></div>`;
+  if(!has("virus"))h+=falta;else{
+    const rg=regsDe(CICLO,"virus",s),n=qtdCod(CICLO,"virus",s);
+    h+=`<div class="addrow"><label>Data<input type="date" id="vr_d" value="${hoje()}"></label><label>Código da venda<input type="text" id="vr_cv" placeholder="Ex.: 12345"></label><button type="button" class="btn" data-add="virus">Adicionar</button></div>
+      <div class="tbl"><table><thead><tr><th>Data</th><th>Código da venda</th><th class="r">Valor</th><th></th></tr></thead><tbody>${rg.length?rg.map(x=>`<tr><td>${fdata(x.data)}</td><td>${esc(x.cv)||"—"}</td><td class="r">${brl(x.qtd*rate("virus"))}</td><td>${rem(x.key)}</td></tr>`).join(""):`<tr><td colspan="4" class="muted">Nenhuma remoção registrada.</td></tr>`}</tbody>
+      <tfoot><tr><td colspan="2">${fmtN(n)} × ${brl(rate("virus"))}</td><td class="r">${brl(ctrlTotais(s,r).virus)}</td><td></td></tr></tfoot></table></div>${folha("virus")}`;}
+  h+=`</section>`;
+  $("#main").innerHTML=h;ctrlChips();
+  $("#ctSel").onchange=e=>{CTRLV=e.target.value;renderControles();};
+}
+function addReg(cod,data,cv,qtd,id){if(!(qtd>0))return;const c=String(cv||"").replace(/[~|]/g,"").trim().slice(0,30);marcar(`r~${cod}~${data}~${c}~${id}`,CTRLV,{valor:qtd});}
+document.addEventListener("click",e=>{
+  const go=e.target.closest("button[data-go]");if(go){CTRLV=go.dataset.go;VIEW="controles";render();return;}
+  const del=e.target.closest("button[data-del]");if(del){if(!confirm("Apagar este registro?"))return;del.dataset.del.split(",").forEach(k=>marcar(k,CTRLV,{valor:""}));renderControles();return;}
+  const add=e.target.closest("button[data-add]");if(!add)return;const v=id=>{const x=document.getElementById(id);return x?x.value:"";},k=add.dataset.add,d=v(k==="apar"?"ap_d":k==="hid"?"hd_d":"vr_d");
+  if(!d){alert("Escolha a data.");return;}
+  if(k==="apar")addReg(v("ap_t"),d,v("ap_cv"),1,uid());
+  else if(k==="virus")addReg("virus",d,v("vr_cv"),1,uid());
+  else{const q={hid_cel:num(v("hd_c")),hid_tab:num(v("hd_t")),hid_cel_erro:num(v("hd_ec")),hid_tab_erro:num(v("hd_et"))},id=uid();
+    if(!Object.values(q).some(x=>x>0)){alert("Digite pelo menos uma quantidade.");return;}Object.keys(q).forEach(c=>addReg(c,d,"",q[c],id));}
+  renderControles();});
 
 /* ---------- Relatórios por colaborador e WhatsApp ---------- */
 let RELV="todos";
@@ -344,6 +434,8 @@ const fmtV=(m,v)=>m.tipo==="reais"?brl(v):m.tipo==="sim_nao"?(v?"Sim":"Não"):fm
 function resultado(d){
   const m=d.m;
   if(d.folga)return ["Não trabalhou","no"];
+  if(m.modo==="unidade")return d.premio>0?[fmtN(d.valor)+" × "+brl(m.faixas[0].premio),"ok"]:["Sem valor lançado","no"];
+  if(m.modo==="registro")return [d.valor?"Registrado: "+fmtN(d.valor):"Sem registro","no"];
   if(d.excluido)return ["Já recebeu a meta principal","no"];
   if(d.loja&&m.part&&d.lojaTier&&!d.trabalhou)return ["Loja bateu, mas você não trabalhou","warn"];
   if(d.premio>0)return ["Bateu"+(d.tier&&d.tier.nome!=="Meta"?": "+d.tier.nome:""),"ok"];
@@ -384,7 +476,7 @@ function msgVend(s){
   [...new Set(det.map(d=>d.m.secao))].forEach(sc=>{
     const it=det.filter(d=>d.m.secao===sc&&d.premio>0);if(!it.length)return;any=true;
     t+=`\n*${sc.replace(/^\d+\.\s*/,"")}*\n`;
-    it.forEach(d=>{t+=`✔ ${d.m.meta}${d.m.periodo?" ("+d.m.periodo+")":""}${d.tier&&d.tier.nome!=="Meta"?" - "+d.tier.nome:""}: ${brl(d.premio)}\n`;});
+    it.forEach(d=>{t+=`✔ ${d.m.meta}${d.m.periodo?" ("+d.m.periodo+")":""}${d.m.modo==="unidade"?" - "+fmtN(d.valor)+" × "+brl(d.m.faixas[0].premio):d.tier&&d.tier.nome!=="Meta"?" - "+d.tier.nome:""}: ${brl(d.premio)}\n`;});
   });
   if(!any)t+="\nAinda não há metas batidas neste ciclo.\n";
   t+=`\n*Total a receber: ${brl(r.porVend[s].total)}*\n\nPagamento: metas semanais e de fim de semana na segunda-feira seguinte. As demais, até o 5º dia útil do mês seguinte.`;

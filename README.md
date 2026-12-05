@@ -62,6 +62,12 @@ Regras do cálculo:
 Nas metas de fim de semana o app mostra a coluna **Não trabalhou**. Marque para quem folgou: ele não ganha o prêmio nem o bônus de R$ 50 daquele fim de semana, e esse fim de semana não conta como meta não batida nas métricas.
 Isso vale para toda meta individual cuja `secao` tenha o texto "Fim de semana". No bônus da loja, o código da meta deve ser o código da individual mais `_loja` (ex.: `fds1` e `fds1_loja`).
 
+## Campanhas pagas por unidade
+Duas colunas extras na aba **Campanhas** (`modo` e `ref`) permitem outros tipos de meta:
+- `modo = unidade`: o prêmio é a quantidade lançada vezes o valor da linha (ex.: R$ 20 por Android vendido). Se `ref` tiver o código de uma meta de registro, cada unidade registrada lá anula 1 da quantidade (instalação errada).
+- `modo = registro`: só guarda a quantidade, sem prêmio (ex.: instalações erradas).
+- `modo = calculado`: a quantidade é a soma das metas listadas em `ref` (ex.: `ap_android,ap_iphone`) e as faixas valem normalmente (ex.: 5 ou mais aparelhos → R$ 70).
+
 ## Controle de pagamento
 Em cada meta há a coluna **Pago**: marque quando o prêmio daquela meta for pago ao vendedor. A caixinha só aparece quando há prêmio. No resumo, a coluna **Pago (tudo)** marca ou desmarca todas as metas premiadas do vendedor de uma vez, e os cartões mostram **Já pago** e **Ainda não pago**. O relatório do colaborador mostra "Pago ✓" ao lado do prêmio pago.
 
