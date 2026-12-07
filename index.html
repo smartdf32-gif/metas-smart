@@ -568,9 +568,36 @@ document.addEventListener("click",async e=>{
     const r=await api({acao:"vendas_bling",ciclo:CICLO,inicio:String(row.inicio),fim:String(row.fim)});
     let n=0;Object.keys(r.vendas).forEach(s=>{LANC[[CICLO,"vendas_bling",s].join("|")]={valor:r.vendas[s].valor,participou:false};n+=r.vendas[s].pedidos;});
     st("Vendas atualizadas "+r.em.slice(11));render();
-    const m2=$("#blingMsg");if(m2)m2.textContent="Pronto: "+n+" pedidos Atendidos até "+r.ate.split("-").reverse().join("/");
+    let extra="";
+    if(fdsLista().length){
+      const m1=$("#blingMsg");if(m1)m1.textContent="Vendas ok. Buscando os fins de semana…";
+      const f=await api({acao:"fds_bling",ciclo:CICLO,inicio:String(row.inicio),fim:String(row.fim)});
+      Object.keys(f.fds).forEach(k=>{vendedores().forEach(v=>{const x=f.fds[k][v];if(x)LANC[[CICLO,"fds"+k+"_v",v].join("|")]={valor:x.valor,participou:false};});fdsRecalc(Number(k));});
+      extra=" Fins de semana: "+Object.keys(f.fds).length+" (vendas; some as OS importando o arquivo).";
+    }
+    render();
+    const m2=$("#blingMsg");if(m2)m2.textContent="Pronto: "+n+" pedidos Atendidos até "+r.ate.split("-").reverse().join("/")+"."+extra;
   }catch(err){msg.textContent="Não atualizou: "+err.message;msg.style.color="#b3261e";b.disabled=false;}
 });
+/* ---------- Fim de semana: vendas (Bling) + OS (arquivo) ---------- */
+function isoLocal(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
+function fdsLista(){
+  const row=DB.campanhas.find(c=>String(c.ciclo)===CICLO);if(!row)return [];
+  const ini=dataBR(row.inicio),fim=dataBR(row.fim);if(!ini||!fim)return [];
+  const out=[];let n=0;
+  for(let d=new Date(ini+"T12:00:00");isoLocal(d)<=fim;d=new Date(d.getTime()+864e5)){
+    if(d.getDay()!==6)continue;n++;
+    if(!DB.campanhas.some(c=>String(c.ciclo)===CICLO&&c.codigo==="fds"+n))continue;
+    out.push({n,sab:isoLocal(d),dom:isoLocal(new Date(d.getTime()+864e5))});
+  }
+  return out;
+}
+function lancVal(cod,v){const x=LANC[[CICLO,cod,v].join("|")];return x?num(x.valor):0;}
+function fdsRecalc(n){
+  let tot=0;
+  vendedores().forEach(v=>{const t=Math.round((lancVal("fds"+n+"_v",v)+lancVal("fds"+n+"_os",v))*100)/100;tot+=t;marcar("fds"+n,v,{valor:t});});
+  if(DB.campanhas.some(c=>String(c.ciclo)===CICLO&&c.codigo==="fds"+n+"_loja"))marcar("fds"+n+"_loja","LOJA",{valor:Math.round(tot*100)/100});
+}
 /* ---------- OS do Bling (arquivo CSV) ---------- */
 function semAcento(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();}
 function parseCSV(t){
@@ -604,6 +631,7 @@ async function importarOS(file){
   const vs=vendedores();const key=v=>semAcento(v).split(/\s+/)[0];
   const soma={},qtd={};vs.forEach(v=>{soma[v]=0;qtd[v]=0;});
   let lidas=0,fora=0,semVend=0;const nomesFora={};
+  const fl=fdsLista(),osF={};fl.forEach(w=>{osF[w.n]={};vs.forEach(v=>osF[w.n][v]=0);});
   rows.slice(hi+1).forEach(r=>{
     if(semAcento(r[iSit])!=="finalizada")return;
     if(iSai>=0&&ini&&fim){const dt=dataBR(r[iSai]);if(!dt||dt<ini||dt>fim){fora++;return;}}
@@ -611,11 +639,13 @@ async function importarOS(file){
     const v=vs.find(x=>nome.split(" ").includes(key(x)));
     if(!v){semVend++;nomesFora[r[iVen]]=1;return;}
     soma[v]+=num(r[iVal]);qtd[v]++;lidas++;
+    if(iSai>=0){const dt=dataBR(r[iSai]);const w=fl.find(x=>x.sab===dt||x.dom===dt);if(w)osF[w.n][v]+=num(r[iVal]);}
   });
   vs.forEach(v=>{marcar("os_ind",v,{valor:Math.round(soma[v]*100)/100});});
+  fl.forEach(w=>{vs.forEach(v=>marcar("fds"+w.n+"_os",v,{valor:Math.round(osF[w.n][v]*100)/100}));fdsRecalc(w.n);});
   render();
   const brl2=x=>x.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-  const m2=$("#osMsg");if(m2)m2.textContent="Importado: "+lidas+" OS Finalizadas. "+vs.map(v=>v+" "+brl2(soma[v])).join(" · ")+(fora?" ("+fora+" fora do ciclo ignoradas)":"")+(semVend?" ("+semVend+" sem vendedor reconhecido: "+Object.keys(nomesFora).join(", ")+")":"");
+  const m2=$("#osMsg");if(m2)m2.textContent="Importado: "+lidas+" OS Finalizadas. "+vs.map(v=>v+" "+brl2(soma[v])).join(" · ")+(fora?" ("+fora+" fora do ciclo ignoradas)":"")+(semVend?" ("+semVend+" sem vendedor reconhecido: "+Object.keys(nomesFora).join(", ")+")":"")+(fl.length?" Fins de semana atualizados com as OS: "+fl.length+".":"");
 }
 document.addEventListener("click",e=>{const b=e.target.closest("#btnOS");if(b)$("#fileOS").click();});
 document.addEventListener("change",async e=>{
