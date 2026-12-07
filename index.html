@@ -311,7 +311,8 @@ function renderApuracao(){
   if(LV!=="LOJA"&&!vs.includes(LV))LV=vs[0];
   let h=`<section class="card"><div class="steps"><b>1</b> Escolha quem vai lançar <b>2</b> Digite os valores <b>3</b> O prêmio aparece sozinho</div>
     <div class="vchips">${vs.map(v=>`<button type="button" class="vchip" data-lv="${esc(v)}" aria-pressed="${v===LV}">${esc(v)}</button>`).join("")}<button type="button" class="vchip loja" data-lv="LOJA" aria-pressed="${LV==="LOJA"}">🏬 Loja (valores gerais)</button></div>
-    ${metas.some(m=>m.codigo==="vendas_bling")?`<div class="actions" style="margin-top:10px"><button type="button" class="btn" id="btnBling">Atualizar vendas (Bling)</button><span class="small muted" id="blingMsg"></span></div>`:""}</section>`;
+    ${metas.some(m=>m.codigo==="vendas_bling")?`<div class="actions" style="margin-top:10px"><button type="button" class="btn" id="btnBling">Atualizar vendas (Bling)</button><span class="small muted" id="blingMsg"></span></div>`:""}
+    ${metas.some(m=>m.codigo==="os_ind")?`<div class="actions" style="margin-top:10px"><button type="button" class="btn" id="btnOS">Importar OS (arquivo do Bling)</button><input type="file" id="fileOS" accept=".csv,.txt,text/csv,text/plain" hidden><span class="small muted" id="osMsg">Arquivo CSV do relatório de OS, só “Finalizada”, pela data de saída</span></div>`:""}</section>`;
   const lista=LV==="LOJA"?metas.filter(m=>m.escopo==="loja"):metas;
   if(LV==="LOJA")h+=`<div class="small muted">Valores que valem para a loja toda (metas semanais, OS da loja e bônus de fim de semana). Digite uma vez só.</div>`;
   let sec=null,corpo="";
@@ -569,6 +570,58 @@ document.addEventListener("click",async e=>{
     st("Vendas atualizadas "+r.em.slice(11));render();
     const m2=$("#blingMsg");if(m2)m2.textContent="Pronto: "+n+" pedidos Atendidos até "+r.ate.split("-").reverse().join("/");
   }catch(err){msg.textContent="Não atualizou: "+err.message;msg.style.color="#b3261e";b.disabled=false;}
+});
+/* ---------- OS do Bling (arquivo CSV) ---------- */
+function semAcento(s){return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();}
+function parseCSV(t){
+  const first=t.split(/\r?\n/).find(l=>l.trim())||"";
+  const cnt=c=>first.split(c).length;const d=cnt(";")>=cnt("\t")&&cnt(";")>=cnt(",")?";":(cnt("\t")>cnt(",")?"\t":",");
+  const rows=[];let row=[],cur="",q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=ch;}
+    else if(ch==='"')q=true;
+    else if(ch===d){row.push(cur);cur="";}
+    else if(ch==="\n"){row.push(cur);rows.push(row);row=[];cur="";}
+    else if(ch!=="\r")cur+=ch;}
+  if(cur!==""||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(c=>String(c).trim()));
+}
+function dataBR(s){const m=String(s||"").match(/(\d{2})\/(\d{2})\/(\d{4})/);if(m)return m[3]+"-"+m[2]+"-"+m[1];const n=String(s||"").match(/(\d{4})-(\d{2})-(\d{2})/);return n?n[0]:"";}
+async function importarOS(file){
+  const msg=$("#osMsg");
+  let buf=await file.arrayBuffer();let txt=new TextDecoder("utf-8").decode(buf);
+  if(txt.includes("�"))txt=new TextDecoder("windows-1252").decode(buf);
+  txt=txt.replace(/^﻿/,"");
+  const rows=parseCSV(txt);
+  const hi=rows.findIndex(r=>r.some(c=>/situa/.test(semAcento(c)))&&r.some(c=>/vendedor/.test(semAcento(c))));
+  if(hi<0)throw new Error("Não achei as colunas Situação e Vendedor no arquivo. Exporte o relatório com a coluna Vendedor.");
+  const H=rows[hi].map(semAcento);
+  const iSit=H.findIndex(c=>/situa/.test(c)),iVen=H.findIndex(c=>/vendedor/.test(c));
+  const iSai=H.findIndex(c=>/data/.test(c)&&/sa[ií]da|saida/.test(c));
+  let iVal=H.findIndex(c=>/preco total/.test(c));if(iVal<0)iVal=iSit-1;
+  const row=DB.campanhas.find(c=>String(c.ciclo)===CICLO);
+  const ini=row?dataBR(row.inicio):"",fim=row?dataBR(row.fim):"";
+  const vs=vendedores();const key=v=>semAcento(v).split(/\s+/)[0];
+  const soma={},qtd={};vs.forEach(v=>{soma[v]=0;qtd[v]=0;});
+  let lidas=0,fora=0,semVend=0;const nomesFora={};
+  rows.slice(hi+1).forEach(r=>{
+    if(semAcento(r[iSit])!=="finalizada")return;
+    if(iSai>=0&&ini&&fim){const dt=dataBR(r[iSai]);if(!dt||dt<ini||dt>fim){fora++;return;}}
+    const nome=semAcento(r[iVen]).replace(/\s+/g," ");
+    const v=vs.find(x=>nome.split(" ").includes(key(x)));
+    if(!v){semVend++;nomesFora[r[iVen]]=1;return;}
+    soma[v]+=num(r[iVal]);qtd[v]++;lidas++;
+  });
+  vs.forEach(v=>{marcar("os_ind",v,{valor:Math.round(soma[v]*100)/100});});
+  render();
+  const brl2=x=>x.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+  const m2=$("#osMsg");if(m2)m2.textContent="Importado: "+lidas+" OS Finalizadas. "+vs.map(v=>v+" "+brl2(soma[v])).join(" · ")+(fora?" ("+fora+" fora do ciclo ignoradas)":"")+(semVend?" ("+semVend+" sem vendedor reconhecido: "+Object.keys(nomesFora).join(", ")+")":"");
+}
+document.addEventListener("click",e=>{const b=e.target.closest("#btnOS");if(b)$("#fileOS").click();});
+document.addEventListener("change",async e=>{
+  const f=e.target.closest("#fileOS");if(!f||!f.files[0])return;
+  const msg=$("#osMsg");msg.textContent="Lendo arquivo…";
+  try{await importarOS(f.files[0]);}catch(err){const m2=$("#osMsg");if(m2){m2.textContent="Não importou: "+err.message;m2.style.color="#b3261e";}}
 });
 if(CFG&&CFG.url) carregar().catch(e=>renderSetup("Não conectou: "+e.message)); else renderSetup();
 </script>
