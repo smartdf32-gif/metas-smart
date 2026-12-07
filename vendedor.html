@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Minhas Metas · Smart Soluções</title>
-<!-- v2 -->
+<link rel="manifest" href="minhas-metas.webmanifest">
 <meta name="theme-color" content="#1655c9">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -299,7 +299,7 @@ function render(){
 $("#ciclo").onchange=e=>{CICLO=e.target.value;render();};
 $("#btnAtu").onclick=async()=>{try{st("Atualizando…");await carregar(PINV);}catch(e){st("Não atualizou: "+e.message,true);}};
 $("#btnSair").onclick=()=>{gravaPin("");DB=null;renderLogin();};
-if('serviceWorker' in navigator){}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
 const p0=lerPin();if(p0)entrar(p0);else renderLogin();
 </script>
 </body>
