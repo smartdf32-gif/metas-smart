@@ -130,6 +130,8 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);vertical-
 .prog{height:10px;border-radius:5px;background:var(--surface-2);overflow:hidden}.prog i{display:block;height:100%;background:var(--accent);border-radius:5px}
 .prog.done i{background:var(--ok)}
 .lojatag{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:2px 7px;display:inline-block}
+.pres{font-size:13px;font-weight:600;border-radius:8px;padding:8px 10px;background:var(--surface-2);color:var(--muted)}
+.pres.sim{background:var(--ok-soft);color:var(--ok)}.pres.nao{background:var(--warn-soft);color:var(--warn)}
 .login{max-width:380px;margin:50px auto;width:100%}
 .login input{width:100%;font-size:20px;letter-spacing:.2em;text-transform:uppercase;text-align:center;padding:12px}
 
@@ -277,6 +279,15 @@ function barra(m,valor,ok){
   const txt=prox?`Próxima faixa: ${fmtV(m,prox.min)} → ${brl(prox.premio)} · faltam ${fmtV(m,prox.min-valor)}`:"Faixa máxima atingida";
   return `<div class="prog ${prox?"":"done"}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><div class="small muted">${esc(txt)}</div>`;
 }
+function presenca(m){
+  const base=m.codigo.replace(/_loja$/,""),baseM=metasDo(CICLO).find(x=>x.codigo===base&&x.folga);
+  if(!baseM)return null;
+  const est=get(CICLO,base,EU).participou?"nao":get(CICLO,base+"_loja",EU).participou?"sim":"";
+  const alvo=m.escopo==="loja"?"da meta coletiva":"da venda do dia";
+  if(est==="sim")return `<div class="pres sim">✓ Você trabalhou neste fim de semana</div>`;
+  if(est==="nao")return `<div class="pres nao">✗ Você NÃO trabalhou neste fim de semana (folga). Sem prêmio da venda e sem o prêmio da meta coletiva.</div>`;
+  return `<div class="pres">Presença ainda não marcada pela gestão. Só recebe quem trabalhou.</div>`;
+}
 function render(){
   if(!CICLO){$("#main").innerHTML=`<div class="card">Nenhum ciclo cadastrado.</div>`;return;}
   const r=apurar(CICLO),s=EU,pv=r.porVend[s],det=detalhe(s,r);
@@ -289,7 +300,7 @@ function render(){
       const [t,c]=resultado(d),m=d.m;
       h+=`<article class="card mc"><div class="top"><div><b>${esc(m.meta)}</b><div class="small muted">${esc(m.periodo||"")}</div>${d.loja?`<span class="lojatag">Meta da loja · total de todos</span>`:""}</div>
        <div style="text-align:right"><div class="val">${d.valor?fmtV(m,d.valor):"—"}</div><div class="small muted">apurado</div></div></div>
-       ${barra(m,d.valor,!!d.tier)}
+       ${m.folga||/_loja$/.test(m.codigo)?(presenca(m)||""):""}${barra(m,d.valor,!!d.tier)}
        <div class="top"><span class="chip ${c}">${esc(t)}</span><span class="money">${d.premio?brl(d.premio):"—"}${d.premio&&d.pago?` <span class="chip ok">Pago ✓</span>`:""}</span></div></article>`;
     });
   });
