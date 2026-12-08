@@ -145,7 +145,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);vertical-
 <main class="wrap" id="main"></main>
 <script>
 const URL_API="https://script.google.com/macros/s/AKfycbwe_ZkUQ0FC61kGWT4br9thtlteZA4yPB_n_RhUjsi8u5JgPbbVpARTBGavQWRrMORHJQ/exec";
-const LS="minhas-metas-pin";
+const LS="minhas-metas-pin",LSD="minhas-metas-aparelho";
 let DB=null,CICLO=null,LANC={},EU="",PINV="";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -242,8 +242,17 @@ const PG=(cod,s)=>num(get(CICLO,"pg_"+cod,s).valor);
 function st(t,err){const e=$("#st");e.textContent=t;e.style.color=err?"#ffd2cc":"";}
 function lerPin(){try{return localStorage.getItem(LS)||"";}catch(_){return "";}}
 function gravaPin(p){try{p?localStorage.setItem(LS,p):localStorage.removeItem(LS);}catch(_){}}
+function aparelhoId(){
+  let id="";try{id=localStorage.getItem(LSD)||"";}catch(_){}
+  if(!id){id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,12)).replace(/-/g,"");try{localStorage.setItem(LSD,id);}catch(_){}}
+  return id;
+}
+function impressao(){
+  const ua=navigator.userAgent||"",os=(ua.match(/\(([^)]*)\)/)||[])[1]||"";
+  return [navigator.platform||"",os.replace(/[\d_.]+/g,"#"),Math.max(screen.width,screen.height)+"x"+Math.min(screen.width,screen.height),window.devicePixelRatio||1].join("|");
+}
 async function api(pin){
-  const r=await fetch(URL_API,{method:"POST",body:JSON.stringify({pin,acao:"meu"})});
+  const r=await fetch(URL_API,{method:"POST",body:JSON.stringify({pin,acao:"meu",aparelho:aparelhoId(),fp:impressao(),ua:navigator.userAgent||""})});
   const j=await r.json();if(!j.ok)throw new Error(j.erro||"Erro");return j;
 }
 function renderLogin(msg){
@@ -258,7 +267,7 @@ async function entrar(p){
   p=String(p||"").trim().toUpperCase();if(!p)return;
   st("Carregando…");const b=$("#entrar");if(b)b.disabled=true;
   try{await carregar(p);gravaPin(p);}
-  catch(e){gravaPin("");renderLogin(e.message==="PIN incorreto."?"PIN incorreto.":"Não consegui carregar: "+e.message);}
+  catch(e){gravaPin("");renderLogin(/PIN|aparelho|Atualize/.test(e.message)?e.message:"Não consegui carregar: "+e.message);}
 }
 async function carregar(pin){
   DB=await api(pin);PINV=pin;EU=DB.vendedor;LANC={};
